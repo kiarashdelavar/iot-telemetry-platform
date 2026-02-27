@@ -29,27 +29,34 @@ def get_db():
 def read_root():
     return {"status": "IoT Telemetry Server is Running perfectly!"}
 
+from sqlalchemy import func
+
 @app.get("/telemetry")
 def get_mock_telemetry(db: Session = Depends(get_db)):
-    # 1. Generate the fake sensor data
     current_velocity = round(random.uniform(0.0, 5.0), 2)
     current_temp = round(random.uniform(30.0, 85.0), 1)
-    is_hot = current_temp > 70.0
 
-    # 2. SAVE IT TO POSTGRESQL! 
+    # NEW: Calculate the average temperature of the last 10 seconds
+    avg_temp = db.query(func.avg(database.TelemetryLog.motor_temperature)).filter(
+        database.TelemetryLog.id > (db.query(func.max(database.TelemetryLog.id)).scalar() or 0) - 10
+    ).scalar() or current_temp
+
+    # If the TREND is hot, flag it.
+    is_anomaly = avg_temp > 72.0
+
     new_log = database.TelemetryLog(
         velocity=current_velocity,
         motor_temperature=current_temp,
-        anomaly_detected=is_hot
+        anomaly_detected=is_anomaly
     )
     db.add(new_log)
     db.commit()
 
-    # 3. Send it to the React dashboard
     return {
         "velocity": current_velocity,
         "motor_temperature": current_temp,
-        "anomaly_detected": is_hot
+        "avg_trend": round(avg_temp, 1),
+        "anomaly_detected": is_anomaly
     }
    
 @app.get("/history")
